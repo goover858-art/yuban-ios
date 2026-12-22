@@ -18,6 +18,9 @@ jobs:
     runs-on: ${{ inputs.mac || 'macos-15-intel' }}
     timeout-minutes: 55
     env:
+      GIT_HTTP_LOW_SPEED_LIMIT: '1024'
+      GIT_HTTP_LOW_SPEED_TIME: '60'
+      GIT_TERMINAL_PROMPT: '0'
       HOMEBREW_NO_AUTO_UPDATE: '1'
       CMAKE_POLICY_VERSION_MINIMUM: '3.5'
       YUBAN_VERSION: '1.0.0'
@@ -90,13 +93,25 @@ jobs:
           '''
           f.write_text(old.replace(mark, insert + mark))
           compile(f.read_text(), str(f), 'exec')
+          script = Path('scripts/build_ios.sh')
+          text = script.read_text()
+          begin = text.index('git -C "$AMETHYST_DIR" submodule update')
+          end = text.index('export CMAKE_POLICY_VERSION_MINIMUM', begin)
+          fetch = '''echo "==> Fetch fixed iOS engine submodules"
+          git -C "$AMETHYST_DIR" submodule update --init --depth 1 --jobs 4
+          MG="$AMETHYST_DIR/Natives/external/MobileGlues"
+          # Release iOS has PROFILING disabled. Android's optional perfetto sources are not linked.
+          echo "==> Fetch MobileGlues iOS libraries"
+          git -C "$MG" submodule update --init --depth 1 --jobs 3 -- src/main/cpp/3rdparty/glm src/main/cpp/3rdparty/xxhash src/main/cpp/include/FastSTL
+          '''
+          script.write_text(text[:begin] + fetch + text[end:])
           PY
       - name: Compile Rust, launcher and native engine
         working-directory: project
         run: |
           set -eo pipefail
           export BOOTJDK="$JAVA_HOME/bin"
-          bash scripts/build_ios.sh 2>&1 | tee "$RUNNER_TEMP/build.log" | awk '/^==>|^PASS |^    Finished|error:|Error:|fatal:|CMake Error|^\[[ 0-9]+%\] Built target/{print;fflush()}' || {
+          bash scripts/build_ios.sh 2>&1 | tee "$RUNNER_TEMP/build.log" | awk '/^==>|^Cloning into |^Submodule path|^PASS |^    Finished|error:|Error:|fatal:|CMake Error|^\[[ 0-9]+%\] Built target/{print;fflush()}' || {
             grep -E 'error:|fatal:|Error |CMake Error|FAILED|Traceback|^==>|ld: |No such file|not found|Error [0-9]' "$RUNNER_TEMP/build.log" | tail -70 || true
             tail -35 "$RUNNER_TEMP/build.log"
             exit 1
