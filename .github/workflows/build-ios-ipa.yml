@@ -15,7 +15,7 @@ permissions:
 jobs:
   ios:
     name: iOS ARM64 installers
-    runs-on: ${{ inputs.mac || 'macos-15' }}
+    runs-on: ${{ inputs.mac || 'macos-15-intel' }}
     timeout-minutes: 55
     env:
       HOMEBREW_NO_AUTO_UPDATE: '1'
@@ -34,7 +34,7 @@ jobs:
           xcrun --sdk iphoneos --show-sdk-version
       - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3
         with:
-          distribution: zulu
+          distribution: ${{ inputs.mac == 'macos-15' && 'zulu' || 'temurin' }}
           java-version: '8'
       - name: Set up Rust iOS target
         timeout-minutes: 6
@@ -52,8 +52,21 @@ jobs:
       - name: Install iOS packaging dependencies
         timeout-minutes: 20
         run: |
-          command -v ldid || brew install ldid
+          if ! command -v ldid >/dev/null 2>&1; then
+            if ! brew install ldid; then
+              # A link conflict for a dependency can leave a usable ldid keg.
+              bin="$(brew --prefix ldid)/bin"
+              test -x "$bin/ldid"
+              export PATH="$bin:$PATH"
+              echo "$bin" >> "$GITHUB_PATH"
+            fi
+          fi
           command -v ldid
+          # Test the tool only on a disposable build product.
+          echo 'int main(void){return 0;}' > "$RUNNER_TEMP/check.c"
+          xcrun -sdk iphoneos clang -arch arm64 -miphoneos-version-min=14.0 "$RUNNER_TEMP/check.c" -o "$RUNNER_TEMP/check-ios"
+          ldid -S "$RUNNER_TEMP/check-ios"
+          xcrun otool -hv "$RUNNER_TEMP/check-ios"
       - name: Compile Rust, launcher and native engine
         working-directory: project
         run: |
