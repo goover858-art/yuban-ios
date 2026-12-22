@@ -1,0 +1,62 @@
+name: Build YuBan iOS
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['Yuban-iOS-source.zip', 'SOURCE.sha256', '.github/workflows/build-ios-ipa.yml']
+permissions:
+  contents: read
+jobs:
+  ios:
+    name: iOS ARM64 installers
+    runs-on: macos-15-intel
+    timeout-minutes: 55
+    env:
+      HOMEBREW_NO_AUTO_UPDATE: '1'
+      CMAKE_POLICY_VERSION_MINIMUM: '3.5'
+      YUBAN_VERSION: '1.0.0'
+      YUBAN_BUNDLE_ID: cn.yuban.launcher.ios
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - name: Verify input
+        run: |
+          shasum -a 256 -c SOURCE.sha256
+          unzip -q Yuban-iOS-source.zip -d project
+          xcodebuild -version
+          xcrun --sdk iphoneos --show-sdk-version
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3
+        with:
+          distribution: temurin
+          java-version: '8'
+      - name: Set up dependencies
+        run: |
+          command -v cmake || brew install cmake
+          command -v gmake || brew install make
+          command -v ldid || brew install ldid
+          rustup default stable
+          rustup target add aarch64-apple-ios
+          rustc -V
+          javac -version
+      - name: Compile Rust, launcher and native engine
+        working-directory: project
+        run: |
+          set -eo pipefail
+          export BOOTJDK="$JAVA_HOME/bin"
+          bash scripts/build_ios.sh > "$RUNNER_TEMP/build.log" 2>&1 || {
+            grep -E 'error:|fatal:|Error |CMake Error|FAILED|Traceback|^==>|ld: |No such file|not found|Error [0-9]' "$RUNNER_TEMP/build.log" | tail -70 || true
+            tail -35 "$RUNNER_TEMP/build.log"
+            exit 1
+          }
+          tail -18 "$RUNNER_TEMP/build.log"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: yuban-ios-1.0.0
+          path: |
+            project/dist/*.ipa
+            project/dist/*.tipa
+            project/dist/SHA256SUMS.txt
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 30
