@@ -52,21 +52,45 @@ jobs:
       - name: Install iOS packaging dependencies
         timeout-minutes: 20
         run: |
-          if ! command -v ldid >/dev/null 2>&1; then
-            if ! brew install ldid; then
-              # A link conflict for a dependency can leave a usable ldid keg.
-              bin="$(brew --prefix ldid)/bin"
-              test -x "$bin/ldid"
-              export PATH="$bin:$PATH"
-              echo "$bin" >> "$GITHUB_PATH"
-            fi
-          fi
+          case "$(uname -m)" in
+            x86_64) digest=d15baf446b7908b202210f3d852e8ba794c6fba4d7f83fe55f9db89b2a2ff9f6 ;;
+            arm64) digest=99b8c3052c188184e259b9c512f8ceb7c40ca89e44c99bb96b38c4bd635ff4df ;;
+            *) exit 2 ;;
+          esac
+          bin="$RUNNER_TEMP/ios-tools"
+          mkdir -p "$bin"
+          curl -fSL --retry 4 --max-time 100 "https://github.com/ProcursusTeam/ldid/releases/download/v2.1.5-procursus8/ldid_macosx_$(uname -m)" -o "$bin/ldid"
+          echo "$digest  $bin/ldid" | shasum -a 256 -c -
+          chmod +x "$bin/ldid"
+          export PATH="$bin:$PATH"
+          echo "$bin" >> "$GITHUB_PATH"
           command -v ldid
           # Test the tool only on a disposable build product.
           echo 'int main(void){return 0;}' > "$RUNNER_TEMP/check.c"
           xcrun -sdk iphoneos clang -arch arm64 -miphoneos-version-min=14.0 "$RUNNER_TEMP/check.c" -o "$RUNNER_TEMP/check-ios"
           ldid -S "$RUNNER_TEMP/check-ios"
           xcrun otool -hv "$RUNNER_TEMP/check-ios"
+      - name: Include platform headers required by JavaLauncher on the iOS SDK
+        working-directory: project
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          f = Path('scripts/YubanAmethystPatch.py')
+          old = f.read_text()
+          mark = '    # 4. Patch Natives/CMakeLists.txt'
+          assert old.count(mark) == 1
+          insert = r'''    java_launch = natives / 'JavaLauncher.m'
+              java_launch.write_text('#include <mach/mach.h>\n#include <sys/mman.h>\n' + java_launch.read_text())
+              ui = natives / 'YubanRootViewController.m'
+              ui.write_text('#include <unistd.h>\n' + ui.read_text())
+              makefile = ame / 'Makefile'
+              mk = makefile.read_text().replace('$(call METHOD_DEPCHECK,ldid)', '$(call METHOD_DEPCHECK,command -v ldid)')
+              mk = mk.replace('cmake --build $(WORKINGDIR) --config $(CMAKE_BUILD_TYPE) -j$(JOBS)', 'cmake --build $(WORKINGDIR) --config $(CMAKE_BUILD_TYPE) -j$(JOBS) -- -k')
+              makefile.write_text(mk)
+          '''
+          f.write_text(old.replace(mark, insert + mark))
+          compile(f.read_text(), str(f), 'exec')
+          PY
       - name: Compile Rust, launcher and native engine
         working-directory: project
         run: |
