@@ -93,6 +93,12 @@ jobs:
               menu.write_text(menu.read_text().replace(old_ui, guarded))
               assert (natives / 'external/AltKit/ALTServerConnection.h').is_file()
               ui.write_text(ui.read_text().replace('<AltKit/ALTServerManager.h>', '"ALTServerConnection.h"'))
+              for view in ['LauncherNavigationController.m','PickTextField.m']:
+                  layer = natives / view
+                  private_test = '_UISolariumEnabled && _UISolariumEnabled()'
+                  assert layer.read_text().count(private_test) == 1
+                  public_test = '[UIBarButtonItem instancesRespondToSelector:NSSelectorFromString(@"setSharesBackground:")] && ![[NSBundle.mainBundle objectForInfoDictionaryKey:@"UIDesignRequiresCompatibility"] boolValue]'
+                  layer.write_text(layer.read_text().replace(private_test, public_test))
               makefile = ame / 'Makefile'
               mk = makefile.read_text().replace('$(call METHOD_DEPCHECK,ldid)', '$(call METHOD_DEPCHECK,command -v ldid)')
               mk = mk.replace('cmake --build $(WORKINGDIR) --config $(CMAKE_BUILD_TYPE) -j$(JOBS)', 'cmake --build $(WORKINGDIR) --config $(CMAKE_BUILD_TYPE) -j$(JOBS) -- -k')
@@ -120,7 +126,7 @@ jobs:
           export BOOTJDK="$JAVA_HOME/bin"
           bash scripts/build_ios.sh 2>&1 | tee "$RUNNER_TEMP/build.log" | awk '/^==>|^Cloning into |^Submodule path|^PASS |^    Finished|error:|Error:|fatal:|CMake Error|^\[[ 0-9]+%\] Built target/{print;fflush()}' || {
             grep -E 'error:|fatal:|Error |CMake Error|FAILED|Traceback|^==>|ld: |No such file|not found|Error [0-9]' "$RUNNER_TEMP/build.log" | tail -70 || true
-            tail -35 "$RUNNER_TEMP/build.log"
+            tail -55 "$RUNNER_TEMP/build.log"
             exit 1
           }
           tail -18 "$RUNNER_TEMP/build.log"
