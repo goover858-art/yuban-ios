@@ -86,6 +86,13 @@ jobs:
               java_launch.write_text('#include <mach/mach.h>\n#include <sys/mman.h>\n' + java_launch.read_text())
               ui = natives / 'YubanRootViewController.m'
               ui.write_text('#include <unistd.h>\n' + ui.read_text())
+              menu = natives / 'LauncherProfilesViewController.m'
+              old_ui = 'if(@available(iOS 19.0, *)) {\n        self.createButtonItem.sharesBackground = NO;\n    }'
+              assert menu.read_text().count(old_ui) == 1
+              guarded = '#if defined(__IPHONE_26_0) && __IPHONE_OS_VERSION_MAX_ALLOWED >= __IPHONE_26_0\n    ' + old_ui.replace('iOS 19.0','iOS 26.0') + '\n#endif'
+              menu.write_text(menu.read_text().replace(old_ui, guarded))
+              assert (natives / 'external/AltKit/ALTServerConnection.h').is_file()
+              ui.write_text(ui.read_text().replace('<AltKit/ALTServerManager.h>', '"ALTServerConnection.h"'))
               makefile = ame / 'Makefile'
               mk = makefile.read_text().replace('$(call METHOD_DEPCHECK,ldid)', '$(call METHOD_DEPCHECK,command -v ldid)')
               mk = mk.replace('cmake --build $(WORKINGDIR) --config $(CMAKE_BUILD_TYPE) -j$(JOBS)', 'cmake --build $(WORKINGDIR) --config $(CMAKE_BUILD_TYPE) -j$(JOBS) -- -k')
