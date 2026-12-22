@@ -1,6 +1,12 @@
 name: Build YuBan iOS
 on:
   workflow_dispatch:
+    inputs:
+      mac:
+        description: Mac build host
+        default: macos-15
+        type: choice
+        options: [macos-15, macos-15-intel]
   push:
     branches: [main]
     paths: ['Yuban-iOS-source.zip', 'SOURCE.sha256', '.github/workflows/build-ios-ipa.yml']
@@ -9,7 +15,7 @@ permissions:
 jobs:
   ios:
     name: iOS ARM64 installers
-    runs-on: macos-15-intel
+    runs-on: ${{ inputs.mac || 'macos-15' }}
     timeout-minutes: 55
     env:
       HOMEBREW_NO_AUTO_UPDATE: '1'
@@ -28,23 +34,32 @@ jobs:
           xcrun --sdk iphoneos --show-sdk-version
       - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3
         with:
-          distribution: temurin
+          distribution: zulu
           java-version: '8'
-      - name: Set up dependencies
+      - name: Set up Rust iOS target
+        timeout-minutes: 6
         run: |
-          command -v cmake || brew install cmake
-          command -v gmake || brew install make
-          command -v ldid || brew install ldid
           rustup default stable
           rustup target add aarch64-apple-ios
           rustc -V
           javac -version
+      - name: Prepare CMake and GNU Make
+        timeout-minutes: 8
+        run: |
+          command -v cmake || brew install cmake
+          command -v gmake || brew install make
+          gmake --version
+      - name: Install iOS packaging dependencies
+        timeout-minutes: 20
+        run: |
+          command -v ldid || brew install ldid
+          command -v ldid
       - name: Compile Rust, launcher and native engine
         working-directory: project
         run: |
           set -eo pipefail
           export BOOTJDK="$JAVA_HOME/bin"
-          bash scripts/build_ios.sh > "$RUNNER_TEMP/build.log" 2>&1 || {
+          bash scripts/build_ios.sh 2>&1 | tee "$RUNNER_TEMP/build.log" | awk '/^==>|^PASS |^    Finished|error:|Error:|fatal:|CMake Error|^\[[ 0-9]+%\] Built target/{print;fflush()}' || {
             grep -E 'error:|fatal:|Error |CMake Error|FAILED|Traceback|^==>|ld: |No such file|not found|Error [0-9]' "$RUNNER_TEMP/build.log" | tail -70 || true
             tail -35 "$RUNNER_TEMP/build.log"
             exit 1
